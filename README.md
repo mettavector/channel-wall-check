@@ -1,105 +1,151 @@
-# Channel wall check
+# Channel Wall Check
 
-A two-cell test for anyone integrating a field over part of a surface. **The area and the total can both be right while each side is wrong.**
+**A correct total can hide a measurement mistake.** In this example, the force on one part of a wall comes out 12% too high even though the total is exactly right.
 
-Two point fields have the **same mean on every cell** and the **same total over the wall**. Clip through the second cell, and their integrals differ. Use the [two squares](wall.vtp) to test which information your postprocessing steps preserve before comparing local forces or fluxes. You can [check numbers with standard Python](#check-your-numbers-offline) without running a simulation.
+Water flowing down a channel pulls on the wall. Engineers call this *drag*. If you’re comparing two designs to reduce drag near the entrance, you need to know how much of the pull falls on that section.
 
-## Try it in a postprocessor
+Channel Wall Check gives you a [tiny test file](wall.vtp) and a [Python checker](check.py). If two programs disagree on a simulation, try your usual measurement steps on this file first. You can verify the answer by hand and spot where the results diverge before rerunning a simulation.
 
-1. Save the raw [wall.vtp](wall.vtp) file and open it as VTK XML PolyData. It has two unit squares in the xy plane with normals along +z. All quantities are dimensionless.
-2. Integrate the full surface. Its area is 2. Both point scalars (`ramp`, `bend`) and the cell scalar (`face_mean`) should each integrate to 4.
-3. Starting from the original file, clip with a plane through (1.25, 0, 0) normal to (1, 0, 0). Keep x ≤ 1.25. Use a geometric clip that cuts through cells. In ParaView, leave **Crinkle Clip** off. Use **Clip** to retain area. A **Slice** here would give lines.
-4. Integrate this piece. Repeat from the original for x ≥ 1.25 by reversing the selection. Check the areas first. They should be **1.25** and **0.75**. In ParaView use **Integrate Variables** and leave **Divide Cell Data By Volume** off. Inspect both Point Data and Cell Data.
+## Where the extra force comes from
 
-| What you integrate | Left | Right | Sum |
+The test wall consists of two squares side by side. We want the force on the first square and the first quarter of the second. The height of each graph shows the pull per unit area. The colored area left of the dashed line gives the force on that section.
+
+![Original pull increases from left to right. Averaging each square raises the force on the left from 1.5625 to 1.75. Both totals are 4.](wall-cut.png)
+
+The pull gets stronger as you move right. Using one average for the whole second square gives its first quarter too much force. The force on the left goes from **1.5625 to 1.75**. The right part loses exactly what the left gained. Both totals are **4**.
+
+**Keep the original values until you’ve cut out the section you want.** Once you have only an average for each square, you can’t tell how the force was distributed inside it.
+
+The 12% is specific to this example. The error can go either way. In a [worked channel simulation](CHANNEL.md), the choice changes which of two calculations looks more accurate.
+
+[Check by hand](#verify-the-original-squares-by-hand) · [Try Python](#check-your-numbers-offline) · [Use ParaView](#try-it-in-a-postprocessor)
+
+## Verify the original squares by hand
+
+Each square is one unit wide and one unit high. The original pull, `ramp`, increases steadily. A second example, `bend`, starts out flat. The pull is the same from top to bottom and changes in a straight line between the positions shown.
+
+| Position x | 0 | 1 | 2 |
 | --- | ---: | ---: | ---: |
-| `ramp` at points | 1.5625 | 2.4375 | 4 |
-| `bend` at points | 1.375 | 2.625 | 4 |
-| `face_mean` on cells | 1.75 | 2.25 | 4 |
-| `face_mean` averaged onto points before clipping | 2.03125 | 1.96875 | 4 |
-| `face_mean` averaged onto points separately after clipping | 2.125 | 2.25 | 4.375 |
+| `ramp` | 0 | 2 | 4 |
+| `bend` | 1 | 1 | 5 |
 
-To try the last two rows, insert **Cell Data to Point Data** once before the two clips, then repeat with one conversion on each clipped piece instead. Integrate the resulting point field in each case.
+The first square contributes 1 either way. For `ramp` the average of 0 and 2 is 1. For `bend` the pull stays at 1. The extra quarter has area 0.25. Multiply its average by that area and add 1.
 
-Moving cell-to-point averaging after the split increases the combined integral by **9.375%**. The right piece loses a neighbor when you cut it away, so the interpolation changes. The last two rows assume an unweighted average over the cells sharing each point, with shared vertices retained within each piece.
+- **Original.** A quarter of the way from 2 to 4, the pull reaches 2.5. The average across that quarter is 2.25. The result is 1 + 0.25 × 2.25 = **1.5625**.
+- **Averaged.** The whole second square averages (2 + 4) ÷ 2 = 3. Using 3 for the quarter gives 1 + 0.25 × 3 = **1.75**.
+- **Bend.** The pull rises from 1 to 2 in the quarter. The result is 1 + 0.25 × 1.5 = **1.375**.
 
-The point vectors `ramp_flow` and `bend_flow` have only a z component. Their signed flux through the surface with +z normals equals the corresponding point scalar integral. Check normal direction before comparing signs.
+The relative increase in the picture is (1.75 − 1.5625) ÷ 1.5625 = **12%**.
 
 ## Check your numbers offline
 
-In a local copy, use Python 3.10 or later. These commands need no third-party packages.
+On GitHub, select **Code → Download ZIP**, unzip it and open a terminal in the folder containing [check.py](check.py). Use Python 3.10 or later. No extra packages are needed.
+
+First try the original left and right totals. The numbers after `--areas` are the sizes of the two pieces. The `--expect ramp` option checks against the original rising line.
 
 ```sh
-python3 check.py
 python3 check.py 1.5625 2.4375 --areas 1.25 0.75 --expect ramp
-python3 check.py 2.125 2.25
-python3 -m unittest test_check
 ```
 
-Try a deliberate mismatch. The total is still 4, but this command should exit with status 1 and point to the cell means.
+You should see `Consistent with ramp.` Now try the pair that still adds up to 4 but puts too much on the left.
 
 ```sh
 python3 check.py 1.75 2.25 --areas 1.25 0.75 --expect ramp
 ```
 
-Use `--expect` with `ramp`, `bend`, `face_mean`, `smooth_before` or `smooth_after` for the rows above. The mixed-shape test below adds `ramp_mixed` and `bend_mixed`. Without an expectation the checker reports compatible results. The absolute tolerance is 0.000005. Supply both areas to check coverage. Exit codes are 0 for a match, 1 for a discrepancy and 2 for invalid arguments.
+This one **should fail**. The checker reports `Consistent with face_mean` and shows the pair it expected. If you see this on your own run of the example, look for a step that averaged each square before the cut.
 
-**Matching numbers cannot identify the workflow.** Converting either point field to cells before clipping gives the same pair as `face_mean`. Converting after clipping preserves the point field's integral on these rectangular pieces. A different field could also match. This checker recognizes only the fixed fixture and cut above.
+To test your software, use its results and areas from the same example in the first command. The checker knows only this file and this cut.
 
-## When the covered area is right but the integral is wrong
+## Try it in a postprocessor
 
-Try **Triangulate → Clip → Point Data to Cell Data → Integrate Variables**. Check the shapes left by the clip. A cut triangle can leave a trapezoid. The [default point-to-cell conversion](https://github.com/Kitware/VTK/blob/v9.6.2/Filters/Core/vtkPointDataToCellData.cxx#L75-L84) gives each corner equal weight. On a trapezoid this can differ from the area mean, even for a linear field.
+A postprocessor reads simulation results. In ParaView, each square is a *cell*. A *clip* cuts the wall. An *integral* is the total over an area.
 
-For the same cut at x = 1.25, with one trapezoid and the remaining cells triangular on each side, VTK 9.6.2 produced these integrals.
+1. Open [wall.vtp](wall.vtp) as VTK XML PolyData. The two squares lie in the xy plane from x = 0 to 2. All numbers are dimensionless.
+2. On the original wall, apply **Integrate Variables**. Leave **Divide Cell Data By Volume** off. In the spreadsheet view, check **Point Data** for `ramp` and `bend`, and **Cell Data** for `face_mean` and `Area`. Expect 4 for all three quantities and 2 for the area.
+3. Select the original wall again. Apply **Clip** with a plane at origin `(1.25, 0, 0)` and normal `(1, 0, 0)`. Leave **Crinkle Clip** off so the cut can pass through a square. Turn **Invert** on to keep the left part (x ≤ 1.25). **Slice** would give only lines here.
+4. Apply **Integrate Variables** to the clipped surface. Check that the area is **1.25**. Record the three integrals. Repeat from the original wall with the opposite **Invert** setting for the right part (x ≥ 1.25). Its area should be **0.75**.
 
-| Field | Left | Right | Right relative to the point integral |
+| What you add up | Left | Right | Total |
+| --- | ---: | ---: | ---: |
+| `ramp` · original pull | 1.5625 | 2.4375 | 4 |
+| `face_mean` · one average per square | 1.75 | 2.25 | 4 |
+| `bend` · another distribution with the same square averages | 1.375 | 2.625 | 4 |
+
+Both `ramp` and `bend` average 1 on the first square and 3 on the second. They give different answers on the left. If your software reports 1.75 for both, check whether it converted point values to cell averages before clipping.
+
+## More checks for engineers
+
+<details>
+<summary>What happens if I average cell values onto points?</summary>
+
+Try **Cell Data to Point Data** once before the two clips. Then start over and use it separately after each clip. Integrate the resulting point field `face_mean` in each case.
+
+| When to average | Left | Right | Total |
+| --- | ---: | ---: | ---: |
+| Before cutting (`smooth_before`) | 2.03125 | 1.96875 | 4 |
+| After cutting each piece (`smooth_after`) | 2.125 | 2.25 | 4.375 |
+
+The second total is **9.375%** higher. With an unweighted average of cells sharing each point, the uncut point values are 1, 2, 3. After separate clips, the values are 1, 2, 3 on the left and 3, 3 on the right. The right piece lost a neighbor. These numbers assume shared vertices within each piece.
+
+</details>
+
+<details>
+<summary>How should I compare signed flow through the wall?</summary>
+
+The vectors `ramp_flow` and `bend_flow` have only a z component. For a chosen positive z direction, the z component from **Integrate Variables** equals the matching scalar integral. A signed flux also depends on which side you call positive.
+
+With this file in ParaView 6.2.1, the **Surface Flow** filter gave −4 for each vector on the uncut wall. Reversing both faces’ vertex order changed that to +4. For this flat example, check the integral against your chosen direction before interpreting the sign. Other surfaces can have different orientations.
+
+</details>
+
+<details>
+<summary>How do I read the checker's result?</summary>
+
+Run `python3 check.py` to list all seven reference pairs for the cut at x = 1.25. You can supply two integrals without `--expect` to see which answers are compatible. For example, `python3 check.py 2.125 2.25` reports `smooth_after` and the change in the total.
+
+Use `--expect` with `ramp`, `bend`, `face_mean`, `smooth_before`, `smooth_after`, `ramp_mixed` or `bend_mixed`. Include both areas with `--areas` to check coverage. The absolute tolerance is 0.000005. Exit codes are 0 for a match, 1 for a discrepancy and 2 for invalid arguments.
+
+A match is a clue. Several operations can give the same numbers. Converting either point field to cells before clipping gives the `face_mean` pair. On these rectangles, converting after clipping preserves the original point integral.
+
+</details>
+
+<details>
+<summary>What if the clip leaves trapezoids?</summary>
+
+Try **Triangulate → Clip → Point Data to Cell Data → Integrate Variables**. Clipping a triangle can leave a trapezoid. The [default point-to-cell conversion](https://github.com/Kitware/VTK/blob/v9.6.2/Filters/Core/vtkPointDataToCellData.cxx#L75-L84) weights all corners equally. On a trapezoid that can differ from the average over its area, even for a linear field.
+
+At x = 1.25, VTK 9.6.2 gave these results with one trapezoid per side and triangles elsewhere.
+
+| Case | Left | Right | Right vs. original |
 | --- | ---: | ---: | ---: |
 | `ramp_mixed` | 601/384 | 303/128 | −2.885% |
 | `bend_mixed` | 265/192 | 159/64 | −5.357% |
 
-For example, `python3 check.py 1.56510417 2.3671875 --areas 1.25 .75 --expect ramp` flags the first case.
+Try `python3 check.py 1.56510417 2.3671875 --areas 1.25 0.75 --expect ramp` to flag the first case.
 
-For a control, integrate the original point field on the clipped pieces. If you need cell values, split the clipped pieces into triangles **before** averaging onto cells and integrate with area weights. Both paths recover the first two rows for these piecewise affine fields. Once only the corner averages survive, changing the shapes cannot recover the missing values.
+Integrate the original point field on the clipped region. If you need cell values, split the clipped shapes into triangles **before** converting to cells and integrate with area weights. Both paths recover the original integrals here.
 
-The optional VTK script checks 15 cuts at x = 1 + i/16 for i from 1 to 15. On this triangulated input, `vtkTableBasedClipDataSet` left trapezoids. `vtkClipDataSet` and `vtkClipPolyData` left only triangles. The results depend on the output shapes, settings and version. These tests do not establish accuracy for curved cells or nonlinear fields.
+The optional VTK script tests 15 cuts at x = 1 + i/16 for i from 1 to 15. On this input, `vtkTableBasedClipDataSet` left trapezoids while `vtkClipDataSet` and `vtkClipPolyData` left only triangles. Results depend on version, settings and cell shapes. Curved cells and nonlinear fields are outside this test.
 
-**A hidden error.** Move the cut to x = 1.5. With the trapezoids, the two `ramp` integrals shift by +1/48 and −1/48. Both areas and the sum of 4 still pass. This second cut is tested by the scripts. The command-line number checker compares only against the x = 1.25 reference.
+At x = 1.5, the trapezoids shift the two `ramp` answers by +1/48 and −1/48. Both areas and the sum of 4 still pass. The scripts test this second cut. The command-line checker accepts results for x = 1.25 only.
 
-<details>
-<summary>Derive the trapezoid errors</summary>
-
-Measure distance w horizontally from the tall edge toward the short edge. In each trapezoid the vertical height is 1−w and the field is a+bw for 0 ≤ w ≤ h. Its vertex mean is a+bh/2. Multiplying by area and subtracting the exact integral leaves the integral of b(h/2−w)(1−w) from 0 to h, or bh³/12.
-
-For a cut at x = 1+t, the left trapezoid for `ramp` has h=t and b=2. On the right, h=1−t and b=−2. For `bend`, double both slopes. The triangles contribute zero error because the fields are affine on each triangle.
+**Derivation.** Measure distance w from the tall edge toward the short edge. For 0 ≤ w ≤ h the trapezoid height is 1−w and the field is a+bw. The corner mean is a+bh/2. Its area-weighted error is the integral of b(h/2−w)(1−w), or bh³/12. For a cut at x = 1+t the left trapezoid has h=t and b=2 for `ramp`. The right has h=1−t and b=−2. Double the slopes for `bend`. On each triangle the corner mean is exact for these linear fields.
 
 </details>
 
-## Verify the original squares by hand
-
-Both rows of vertices have the same values.
-
-| x | 0 | 1 | 2 |
-| --- | ---: | ---: | ---: |
-| `ramp` | 0 | 2 | 4 |
-| `bend` | 1 | 1 | 5 |
-
-On each square the values vary linearly in x. Average the endpoints to get the cell means 1 and 3 for both fields. The left selection includes the first square and one quarter of the second.
-
-- For `ramp`, the values on that quarter run from 2 to 2.5. Its contribution is 0.25 × 2.25.
-- For `bend`, the values run from 1 to 2. Its contribution is 0.25 × 1.5.
-- With only the cell mean, the contribution is 0.25 × 3.
-
-Add 1 to each contribution. This explains the first three rows. For cell-to-point conversion, the uncut vertex values are 1, 2, 3. After clipping separately they become 1, 2, 3 on the left and 3, 3 on the right.
-
 ## Run the software checks
 
-- [verify_vtk.py](verify_vtk.py) reads the file and tests three clipping filters, both orders of conversion, covered area, cell normalization and scalar and vector integrals. With VTK 9.6.2 installed, run `python3 verify_vtk.py`. This runs VTK directly without a graphical interface.
-- [A 16 × 1 channel example](CHANNEL.md) shows how a final partial face can reverse a close comparison between two grids. Run `python3 channel.py` to replay it. The optional finite element calculation is separate from the two-cell test.
+- `python3 -m unittest test_check` verifies the geometry, hand calculations, checker and channel comparison with standard Python.
+- `python3 channel.py` replays the [16 × 1 channel comparison](CHANNEL.md). Solving it again is optional.
+- With VTK 9.6.2 installed, `python3 verify_vtk.py` tests the file, three clipping filters, both conversion orders, area, normalization and scalar and vector integrals.
 
-Tested with Python 3.12 and 3.13 for the standard-library checks and Python 3.12 for the VTK and finite element checks. The VTK script checks component integrals. It does not run the ParaView GUI or its Surface Flow filter.
+Tested with Python 3.12 and 3.13 for the standard-library checks and Python 3.12 for VTK and the optional solve. A separate run using ParaView 6.2.1’s Python interface reproduced all seven pairs and the signed flow results. The included [VTK script](verify_vtk.py) checks vector components directly.
 
 ## Scope and sources
 
-A [public support question](https://discourse.paraview.org/t/surface-flow-filter-gives-a-wrong-value/2571) asked for surface data small enough to check by hand. This synthetic fixture isolates data representation and filter order. It does not diagnose the reported discrepancy. The [VTK box clip example](https://github.com/Kitware/VTK/blob/v9.6.2/Filters/General/Testing/Cxx/BoxClipTriangulateAndInterpolate.cxx) visualizes interpolation on clipped pieces. Here you can check the numerical integrals on both sides and reproduce the change when you convert the field. The calculations use established [clipping](https://docs.paraview.org/en/latest/UsersGuide/filteringData.html#clip), [cell-to-point averaging](https://vtk.org/doc/nightly/html/classvtkCellDataToPointData.html) and [integration](https://www.paraview.org/paraview-docs/latest/python/paraview.simple.__init__.IntegrateVariables.html) operations.
+A [ParaView support question](https://discourse.paraview.org/t/surface-flow-filter-gives-a-wrong-value/2571) asked for data small enough to check by hand. This synthetic example demonstrates what averaging can hide. It cannot establish the cause of that particular discrepancy or validate a device.
+
+See also the [VTK box clip example](https://github.com/Kitware/VTK/blob/v9.6.2/Filters/General/Testing/Cxx/BoxClipTriangulateAndInterpolate.cxx) and the documentation for [clipping](https://docs.paraview.org/en/latest/UsersGuide/filteringData.html#clip), [cell-to-point averaging](https://vtk.org/doc/nightly/html/classvtkCellDataToPointData.html) and [integration](https://www.paraview.org/paraview-docs/latest/python/paraview.simple.__init__.IntegrateVariables.html).
 
 Independent, AI-assisted numerical example. No affiliation or endorsement is implied. [MIT license](LICENSE) for the original material to the extent rights are held. Third-party software is installed separately under its own terms.
