@@ -16,7 +16,7 @@ The pull gets stronger as you move right. Using one average for the whole second
 
 **Keep the original values until you’ve cut out the section you want.** Once you have only an average for each square, you can’t tell how the force was distributed inside it.
 
-The 12% is specific to this example. The error can go either way. In a [worked channel simulation](CHANNEL.md), the choice changes which of two calculations looks more accurate.
+The 12% is specific to these two squares. A [2018 artificial kidney study](https://pmc.ncbi.nlm.nih.gov/articles/PMC5809289/) inspired our [separate channel simulation](CHANNEL.md). There, the way we sum the force on part of the wall can change which calculation looks more accurate. [See what came from each source](#scope-and-sources).
 
 [Check by hand](#verify-the-original-squares-by-hand) · [Try Python](#check-your-numbers-offline) · [Use ParaView](#try-it-in-a-postprocessor)
 
@@ -95,7 +95,7 @@ The second total is **9.375%** higher. With an unweighted average of cells shari
 
 The vectors `ramp_flow` and `bend_flow` have only a z component. For a chosen positive z direction, the z component from **Integrate Variables** equals the matching scalar integral. A signed flux also depends on which side you call positive.
 
-With this file in ParaView 6.2.1, the **Surface Flow** filter gave −4 for each vector on the uncut wall. Reversing both faces’ vertex order changed that to +4. For this flat example, check the integral against your chosen direction before interpreting the sign. Other surfaces can have different orientations.
+With this file in ParaView 6.2.1, the [Surface Flow filter](https://www.paraview.org/paraview-docs/latest/python/paraview.simple.__init__.SurfaceFlow.html) gave −4 for each vector on the uncut wall. Reversing both faces’ vertex order changed that to +4. The [normal calculation in that version](https://github.com/Kitware/ParaView/blob/v6.2.1/VTKExtensions/FiltersGeneral/vtkSurfaceVectors.cxx#L92-L140) uses the order of the vertices. For this flat example, check the integral against your chosen direction before interpreting the sign. Other surfaces can have different orientations.
 
 </details>
 
@@ -144,8 +144,24 @@ Tested with Python 3.12 and 3.13 for the standard-library checks and Python 3.12
 
 ## Scope and sources
 
-A [ParaView support question](https://discourse.paraview.org/t/surface-flow-filter-gives-a-wrong-value/2571) asked for data small enough to check by hand. This synthetic example demonstrates what averaging can hide. It cannot establish the cause of that particular discrepancy or validate a device.
+### What came from the research?
 
-See also the [VTK box clip example](https://github.com/Kitware/VTK/blob/v9.6.2/Filters/General/Testing/Cxx/BoxClipTriangulateAndInterpolate.cxx) and the documentation for [clipping](https://docs.paraview.org/en/latest/UsersGuide/filteringData.html#clip), [cell-to-point averaging](https://vtk.org/doc/nightly/html/classvtkCellDataToPointData.html) and [integration](https://www.paraview.org/paraview-docs/latest/python/paraview.simple.__init__.IntegrateVariables.html).
+[Platelet stress accumulation analysis to predict thrombogenicity of an artificial kidney](https://doi.org/10.1016/j.jbiomech.2018.01.014). *Journal of Biomechanics* **69** (2018), 26–33. [Open manuscript, section 2.1](https://pmc.ncbi.nlm.nih.gov/articles/PMC5809289/).
+
+The paper describes a serpentine channel 32 mm wide and 2 mm high. We used that **16-to-1 ratio** for the [straight channel calculation](CHANNEL.md). We generated the grids and calculated the results independently. We chose the two squares and the cut for this test. The 12% comes from the arithmetic above.
+
+[The Kidney Project’s engineering abstract](https://pharm.ucsf.edu/kidney/document/compliant-asn-hemofilter-design-based-on-computational-simulations-of-pulsatile-flowpdfpdf) explains why the location of wall shear matters. The researchers looked for regions of low shear. Our test adds up force over a chosen region. Those are different measurements. It cannot evaluate an implant or establish an error in that research.
+
+### Why use two squares?
+
+In a ParaView discussion, [post 2](https://discourse.paraview.org/t/surface-flow-filter-gives-a-wrong-value/2571/2) asked for data small enough to check by hand. That inspired this test. [Post 6](https://discourse.paraview.org/t/surface-flow-filter-gives-a-wrong-value/2571/6) supplied a water-flow case. [Post 12](https://discourse.paraview.org/t/surface-flow-filter-gives-a-wrong-value/2571/12) described a different pipe example. The writer reported closer agreement after multiplying each cell’s velocity through the section by its water fraction and integrating over the area.
+
+A velocity saved by a solver for a cell can differ from the average of its corner values. Our two squares isolate that averaging step. They have no air or water fractions and cannot explain either reported discrepancy.
+
+### How the calculations work
+
+- ParaView documents how [Clip cuts cells](https://docs.paraview.org/en/latest/UsersGuide/filteringData.html#clip) and how [Integrate Variables computes totals](https://www.paraview.org/paraview-docs/latest/python/paraview.simple.__init__.IntegrateVariables.html).
+- VTK describes how [cells contribute to point values](https://vtk.org/doc/nightly/html/classvtkCellDataToPointData.html). Its [box clip test](https://github.com/Kitware/VTK/blob/v9.6.2/Filters/General/Testing/Cxx/BoxClipTriangulateAndInterpolate.cxx) illustrates interpolation when cutting a mesh.
+- The [VVF1 rectangular duct benchmark](https://help.mayahtt.com/tmg/topics/validation/VVF1_laminar_flow_through_rectangular_duct.html) compares uniform and uneven grids. Our optional channel example uses [scikit-fem](https://doi.org/10.21105/joss.02369) and checks the force on a segment that ends between grid points.
 
 Independent, AI-assisted numerical example. No affiliation or endorsement is implied. [MIT license](LICENSE) for the original material to the extent rights are held. Third-party software is installed separately under its own terms.
